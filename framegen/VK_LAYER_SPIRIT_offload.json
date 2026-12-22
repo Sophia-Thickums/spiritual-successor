@@ -1,0 +1,14 @@
+{
+  "file_format_version": "1.1.0",
+  "layer": {
+    "name": "VK_LAYER_SPIRIT_offload",
+    "description": "spirit_offload: present-time frame copy + timing (frame-offload experiment)",
+    "implementation_version": "1",
+    "library_path": "./libspirit_offload.so",
+    "type": "GLOBAL",
+    "api_version": "1.4.350",
+    "disable_environment": {
+      "SPIRIT_OFFLOAD_DISABLE": "1"
+    }
+  }
+}

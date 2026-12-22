@@ -1,5 +1,16 @@
 # What changed
 
+## Unreleased — 22 December 2026
+
+**Frame generation, first working prototype (`framegen/`).**
+A present-time Vulkan layer: the game's finished 2560x1440 frame is copied to a shared host buffer
+(0.22 ms), an Intel Arc B580 in the same process interpolates it against the previous frame
+(motion-compensated blend, compute) and the in-between frame is presented through the application's own
+swapchain. Measured in FF7 Remake: copy 0.223 ms mean, B580 compute 5.5 ms, 51.4 fps. The interpolator
+itself is a naive block search and too slow (~18 ms per generated frame) — coalescing and VRAM residency
+are the next steps. Measurements, the dma-buf dead end and the host-memory path are in `framegen/README.md`.
+
+
 ## 1.1.0 — 12 October 2026
 
 **A real desktop app, no browser.**

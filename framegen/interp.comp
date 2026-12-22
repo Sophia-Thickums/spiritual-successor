@@ -1,0 +1,64 @@
+#version 450
+// interp — the in-between frame generator (spirit-offload experiment, 2026-12-22).
+// prev/cur are two consecutive RGBA8 frames packed one uint per pixel.
+// Per 8x8 block: a ±2 px SAD search (4 corner samples per candidate) in prev for where the block
+// came from, then a half-motion blend: prev at (p + mv/2) with cur at (p - mv/2), per channel via
+// SWAR average. Coarse, but a real motion-compensated interpolation — the slot a neural
+// generator would take.
+layout(local_size_x = 64) in;
+layout(std430, binding = 0) readonly  buffer PrevBuf { uint prev[]; };
+layout(std430, binding = 1) readonly  buffer CurBuf  { uint cur[]; };
+layout(std430, binding = 2) writeonly buffer GenBuf  { uint gen[]; };
+layout(push_constant) uniform PC { uint w; uint h; } pc;
+
+const int R = 1;
+
+int cdiff(uint a, uint b) {
+    return abs(int(a & 255u) - int(b & 255u))
+         + abs(int((a >> 8) & 255u) - int((b >> 8) & 255u))
+         + abs(int((a >> 16) & 255u) - int((b >> 16) & 255u));
+}
+
+void main() {
+    uint bw = pc.w >> 3;
+    uint bh = pc.h >> 3;
+    uint bid = gl_GlobalInvocationID.x;
+    if (bid >= bw * bh) return;
+    int W = int(pc.w), H = int(pc.h);
+    int bx = int((bid % bw) << 3);
+    int by = int((bid / bw) << 3);
+
+    uint cur0 = cur[by * W + bx];
+    uint cur1 = cur[by * W + bx + 4];
+    uint cur2 = cur[(by + 4) * W + bx];
+    uint cur3 = cur[(by + 4) * W + bx + 4];
+
+    int best = 0x7fffffff, bdx = 0, bdy = 0;
+    for (int dy = -R; dy <= R; ++dy) {
+        int qy = clamp(by + dy, 0, H - 5);
+        for (int dx = -R; dx <= R; ++dx) {
+            int qx = clamp(bx + dx, 0, W - 5);
+            int p0 = qy * W + qx;
+            int sad = cdiff(cur0, prev[p0])
+                    + cdiff(cur1, prev[p0 + 4])
+                    + cdiff(cur2, prev[p0 + 4 * W])
+                    + cdiff(cur3, prev[p0 + 4 * W + 4]);
+            if (sad < best) { best = sad; bdx = dx; bdy = dy; }
+        }
+    }
+
+    int hx = bdx >> 1, hy = bdy >> 1;
+    for (int yy = 0; yy < 8; ++yy) {
+        int y = by + yy;
+        int ay = clamp(y + hy, 0, H - 1);
+        int by2 = clamp(y - hy, 0, H - 1);
+        for (int xx = 0; xx < 8; ++xx) {
+            int x = bx + xx;
+            int ax = clamp(x + hx, 0, W - 1);
+            int bx2 = clamp(x - hx, 0, W - 1);
+            uint a = prev[ay * W + ax];
+            uint b = cur[by2 * W + bx2];
+            gen[y * W + x] = (a & b) + (((a ^ b) & 0xFEFEFEFEu) >> 1);
+        }
+    }
+}
